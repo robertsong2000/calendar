@@ -11,23 +11,36 @@ const sandbox = vm.createContext({
     document: { getElementById: () => null, addEventListener() {} },
     window: { addEventListener() {} }
 });
-for (const file of ['lunar.min.js', 'rbac-2026.js', 'calendar.js', 'tests/test.js']) {
+for (const file of ['lunar.min.js', 'rbac-calendars.js', 'calendar.js', 'tests/test.js']) {
     vm.runInContext(fs.readFileSync(path.join(root, file), 'utf8'), sandbox);
 }
 vm.runInContext('testSuite.testWeekCalculation(); testSuite.testDateHandling(); testSuite.testEdgeCases();', sandbox);
 assert.equal(vm.runInContext('testSuite.failedTests', sandbox), 0);
 const app = vm.runInContext('new CalendarApp()', sandbox);
-const expected = [21, 16, 22, 21, 19, 21, 23, 18, 22, 18, 21, 23];
-const actual = expected.map((_, month) => app.getRbacMonthStats(2026, month).working);
-assert.deepEqual(actual, expected);
-assert.equal(actual.reduce((a, b) => a + b), 245);
-assert.equal(app.getRbacMonthStats(2026, 7).summer, 3);
-assert.equal(app.getRbacMonthStats(2027, 0), null);
-for (const [month, day] of [[1, 4], [2, 14], [2, 28], [5, 9], [9, 20], [10, 10]]) {
-    assert.equal(app.getRbacInfo(new Date(2026, month - 1, day)).type, 'makeup');
+const expectedByYear = [
+    [2026, [21, 16, 22, 21, 19, 21, 23, 18, 22, 18, 21, 23], ['01-04', '02-14', '02-28', '05-09', '09-20', '10-10']],
+    [2027, [21, 15, 23, 21, 19, 21, 22, 19, 22, 17, 22, 23], ['01-31', '02-14', '05-08', '09-26', '10-09']]
+];
+for (const [year, expected, expectedMakeups] of expectedByYear) {
+    const actual = expected.map((_, month) => app.getRbacMonthStats(year, month).working);
+    assert.deepEqual(actual, expected, `${year} monthly workdays`);
+    assert.equal(actual.reduce((a, b) => a + b), 245, `${year} annual workdays`);
+    assert.equal(app.getRbacMonthStats(year, 7).summer, 3);
+
+    const makeups = [];
+    for (const date = new Date(year, 0, 1); date.getFullYear() === year; date.setDate(date.getDate() + 1)) {
+        if (app.getRbacInfo(date).type === 'makeup') {
+            makeups.push(`${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`);
+        }
+    }
+    assert.deepEqual(makeups, expectedMakeups, `${year} makeup dates`);
 }
+assert.equal(app.getRbacMonthStats(2028, 0), null);
 assert.equal(app.getRbacInfo(new Date(2026, 8, 24)).working, true);
 assert.equal(app.getRbacInfo(new Date(2026, 7, 6)).working, true);
+for (const day of [9, 10, 11]) {
+    assert.equal(app.getRbacInfo(new Date(2027, 7, day)).type, 'summer');
+}
 console.log('Date, ISO week and PDF monthly/annual totals passed.');
 
 (async () => {
@@ -55,6 +68,7 @@ console.log('Date, ISO week and PDF monthly/annual totals passed.');
         const cell = date => page.locator(`[data-date="${date}"]`);
         assert.equal(await page.locator('#rbacToggle').isChecked(), true);
         assert.match(await page.locator('#rbacMonthSummary').innerText(), /工作日 18 天 · 公司夏休 3 天/);
+        assert.match(await page.locator('#rbacMonthSummary').getAttribute('title'), /2026 RBAC Working Calendar/);
         assert.equal(await cell('2026-08-03').locator('.day-badge').innerText(), '夏休');
         assert.match(await page.locator('#todayInfo').innerText(), /公司额外假期 · 夏休/);
         await cell('2026-08-03').click();
@@ -77,9 +91,20 @@ console.log('Date, ISO week and PDF monthly/annual totals passed.');
         await cell('2026-09-20').click();
         assert.match(await page.locator('#selectedDayInfo').innerText(), /调休补班日/);
         for (let i = 0; i < 4; i++) await page.locator('#nextMonth').click();
-        assert.match(await page.locator('#rbacMonthSummary').innerText(), /暂无 2027 年/);
+        assert.equal(await page.locator('#appTitle').innerText(), '2027年日历');
+        assert.match(await page.locator('#rbacMonthSummary').innerText(), /1 月工作日 21 天/);
+        assert.match(await page.locator('#rbacMonthSummary').getAttribute('title'), /2027 Renault Group China Working Calendar/);
+        assert.equal(await cell('2027-01-01').locator('.day-badge').innerText(), '休');
+        assert.equal(await cell('2027-01-31').locator('.day-badge').innerText(), '班');
+        for (let i = 0; i < 7; i++) await page.locator('#nextMonth').click();
+        assert.match(await page.locator('#rbacMonthSummary').innerText(), /8 月工作日 19 天 · 公司夏休 3 天/);
+        assert.equal(await cell('2027-08-09').locator('.day-badge').innerText(), '夏休');
+        for (let i = 0; i < 5; i++) await page.locator('#nextMonth').click();
+        assert.match(await page.locator('#rbacMonthSummary').innerText(), /暂无 2028 年/);
+        assert.equal(await page.locator('#rbacLegend').isVisible(), false);
         assert.equal(await page.locator('.day-cell:not(.other-month) .day-badge').count(), 0);
         await page.locator('#todayBtn').click();
+        assert.equal(await page.locator('#appTitle').innerText(), '2026年日历');
         assert.equal(await page.locator('#selectedDayInfo').isVisible(), false);
         for (const width of [1000, 375, 320]) {
             await page.setViewportSize({ width, height: 1100 });

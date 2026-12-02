@@ -33,7 +33,6 @@ class CalendarApp {
     }
 
     init() {
-        this.updateAppTitle();
         this.bindEvents();
         this.renderCalendar();
         this.updateTodayInfo();
@@ -41,7 +40,7 @@ class CalendarApp {
     }
 
     updateAppTitle() {
-        const year = new Date().getFullYear();
+        const year = this.currentYear;
         const title = document.getElementById('appTitle');
         const yearLabel = document.getElementById('appYearLabel');
         const pageTitle = `${year}年日历 · 节日节气`;
@@ -113,7 +112,6 @@ class CalendarApp {
                 now.getDate() !== this.today.getDate()
             ) {
                 this.today = now;
-                this.updateAppTitle();
                 this.updateTodayInfo();
                 this.renderCalendar();
             }
@@ -289,9 +287,12 @@ class CalendarApp {
         return parts.join('<br>');
     }
 
+    getRbacCalendar(year) {
+        return typeof RBAC_CALENDARS === 'undefined' ? null : RBAC_CALENDARS[year];
+    }
+
     getRbacInfo(date) {
-        const calendar = typeof RBAC_CALENDARS === 'undefined'
-            ? null : RBAC_CALENDARS[date.getFullYear()];
+        const calendar = this.getRbacCalendar(date.getFullYear());
         if (!calendar) {
             return null;
         }
@@ -336,6 +337,7 @@ class CalendarApp {
     }
 
     renderCalendar() {
+        this.updateAppTitle();
         const calendarDiv = document.getElementById('calendar');
         calendarDiv.innerHTML = '';
         calendarDiv.className = 'calendar';
@@ -343,6 +345,7 @@ class CalendarApp {
 
         const year = this.currentYear;
         const month = this.currentMonth;
+        const rbacCalendar = this.getRbacCalendar(year);
 
         document.getElementById('currentMonthDisplay').textContent =
             this.formatMonthYear(new Date(year, month));
@@ -354,11 +357,11 @@ class CalendarApp {
             summary.textContent = stats
                 ? `${month + 1} 月工作日 ${stats.working} 天${stats.summer ? ` · 公司夏休 ${stats.summer} 天` : ''}`
                 : `暂无 ${year} 年 RBAC 班休安排`;
-            summary.title = stats ? '来源：2026 RBAC Working Calendar' : '';
+            summary.title = rbacCalendar ? `来源：${rbacCalendar.source}` : '';
         }
         const legend = document.getElementById('rbacLegend');
         if (legend) {
-            legend.hidden = !this.rbacEnabled || !this.getRbacInfo(new Date(year, month, 1));
+            legend.hidden = !this.rbacEnabled || !rbacCalendar;
         }
 
         const weekdayHeader = document.createElement('div');
